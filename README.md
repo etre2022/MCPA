@@ -1,43 +1,51 @@
 # MCPA
 
-RTL companion to *A Low-Overhead Memory-to-Compute Soft-Error Protection Architecture With Error-Space Validation and Significance-Aware Redundancy for Spaceborne AI Accelerators*.
+RTL implementation accompanying the paper *A Low-Overhead Memory-to-Compute Soft-Error Protection Architecture With Error-Space Validation and Significance-Aware Redundancy for Spaceborne AI Accelerators*.
 
-- **SEAL:** BaseECC72 encoder and decoder with an 8-bit certificate for each 64-bit data word. The read guard admits data only after ECC acceptance and certificate validation.
-- **DPAM:** signed INT8 approximate multiplier with exponent ATMR, majority voting, mantissa fault detection, and redundant-result substitution.
-- **NVDLA:** NVDLA-derived INT8 compute slice integrating protected activation and weight buffers, operand recovery control, and 2,048 DPAM lanes. `mcpa_nvdla_top` is the integration top.
+## RTL Design
 
-## Build
+- **SEAL:** ECC encoding, decoding, certificate generation, and post-ECC validation for 64-bit data words.
+- **DPAM:** Signed INT8 approximate multiplier with exponent ATMR, mantissa fault detection, and redundant-result substitution.
+- **NVDLA:** NVDLA-derived INT8 compute slice integrating SEAL-protected operand buffers, independent recovery control, and 2,048 DPAM multipliers.
 
-From the repository root, compile each design in a fresh ModelSim/Questa work library using its file list (`seal.f`, `dpam.f`, or `nvdla.f`):
+## Compilation
+
+From the repository root, compile the corresponding RTL in a fresh ModelSim/Questa work library using the provided file lists:
 
 ```sh
 vlib work
 vlog -sv -f nvdla.f
 ```
 
+Use `seal.f` or `dpam.f` for standalone compilation of SEAL or DPAM, respectively.
+
 ## Integration
 
-Load each 1,024-bit CBUF payload (two 512-bit rows) least-significant byte first through `load_valid` and `load_ready`. Start a tile when `start_ready` is high, with `data_addr` identifying the activation row and `weight_base` identifying the first of 16 consecutive weight rows. Set `scenario=0` for normal operation. After successful completion (`done` with `failed=0`), `result_index` selects a pair of signed 22-bit partial sums.
+The integration top module is `mcpa_nvdla_top`.
 
-The recovery controller requires an external trusted data source. In response to `source_req`, return the requested bank, address and transaction ID, together with `response_word`, `source_valid` and `source_integrity_ok`. Respond within the 16-cycle recovery wait and discard pending responses on reset. The controller revalidates refilled operands before computation. The generic synchronous memory RTL can be mapped to a target memory with matching port semantics. Preserve the DPAM protection submodule boundaries and independent redundant logic during synthesis; verify protection in the mapped netlist.
+Load activation and weight data through the `load_valid` and `load_ready` interface. Configure `data_addr` and `weight_base`, set `scenario=0`, and initiate computation when `start_ready` is asserted. Upon successful completion, use `result_index` to access the computed partial sums.
 
-## Fault injection
+For operand recovery, connect the trusted data source to the `source_req` and response interfaces. Return the requested data with the corresponding bank, address, transaction ID, and integrity indication within 16 cycles. Discard pending responses on reset.
 
-With Python 3.9+ and ModelSim on PATH, run from the repository root:
+During synthesis, preserve the independent DPAM protection paths and verify their retention in the mapped netlist.
+
+## Fault Injection
+
+With Python 3.9+ and ModelSim on PATH, run the SEAL and DPAM fault-injection testbenches from the repository root:
 
 ```sh
 python Fault_Injection/run.py
 ```
 
-The SEAL testbench injects codeword and certificate faults, including a certificate-collision case. The DPAM testbench verifies detector-driven substitution and restoration of the primary path. Expected output:
+The testbenches verify ECC correction, certificate validation, fault detection, and redundant-result substitution.
+
+Expected output:
 
 ```text
 SEAL_FI_PASS cases=6
 DPAM_FI_PASS substitutions=3
 ```
 
-## Scope and license
+## License
 
-This repository contains the core design RTL, component-level fault-injection testbenches, and compilation instructions. The integration uses an independent operand scheduler; it is not the full native NVDLA pipeline. This is a functional RTL release, not the original technology-specific implementation project used to obtain the reported PPA. Platform-specific implementation projects, full statistical fault-injection and inference evaluation frameworks, experimental data, and technology-dependent libraries are not included.
-
-The design references the [NVIDIA NVDLA hardware project](https://github.com/nvdla/hw). The [NVIDIA Open NVDLA License and Agreement v1.0](LICENSE-NVDLA) is retained for applicable NVDLA-derived material. Rights in the original MCPA RTL and test code remain with the respective copyright holders; no additional license for that material is granted by this archive.
+The design references the [NVIDIA NVDLA hardware project](https://github.com/nvdla/hw). Applicable NVDLA-derived material is distributed under the [NVIDIA Open NVDLA License and Agreement v1.0](LICENSE-NVDLA). All rights in the original MCPA RTL and test code are reserved by their respective copyright holders.
